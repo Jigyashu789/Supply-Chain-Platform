@@ -10,9 +10,11 @@ app.use(cors());
 app.use(bodyParser.json());
 
 // Health Check
-app.get('/', (req, res) => {
+const health = (req, res) => {
     res.json({ status: 'healthy', service: 'collaboration-service' });
-});
+};
+app.get('/', health);
+app.get('/health', health);
 
 // Partners API
 app.get('/partners', (req, res) => {
@@ -45,6 +47,7 @@ app.post('/exceptions', (req, res) => {
 app.post('/exceptions/:id/comments', (req, res) => {
     const { id } = req.params;
     const { text, author } = req.body;
+    if (!text) return res.status(400).json({ error: 'Comment text is required' });
 
     const comment = models.addComment(id, text, author || 'User');
     if (!comment) return res.status(404).json({ error: 'Exception not found' });

@@ -18,6 +18,7 @@ const services = {
     auth: process.env.AUTH_SERVICE_URL || 'http://auth-service:3001',
     digitalTwin: process.env.DIGITAL_TWIN_SERVICE_URL || 'http://digital-twin-service:3002',
     optimization: process.env.OPTIMIZATION_SERVICE_URL || 'http://optimization-service:3003',
+    collaboration: process.env.COLLABORATION_SERVICE_URL || 'http://collaboration-service:3004',
 };
 
 // Proxy Rules
@@ -29,14 +30,24 @@ app.use('/api/auth', createProxyMiddleware({
     },
 }));
 
+// The backing services expose their routes at the root (e.g. /simulate),
+// so the /api/<service> prefix must be stripped before forwarding.
 app.use('/api/digital-twin', createProxyMiddleware({
     target: services.digitalTwin,
-    changeOrigin: true
+    changeOrigin: true,
+    pathRewrite: { '^/api/digital-twin': '' },
 }));
 
 app.use('/api/optimization', createProxyMiddleware({
     target: services.optimization,
-    changeOrigin: true
+    changeOrigin: true,
+    pathRewrite: { '^/api/optimization': '' },
+}));
+
+app.use('/api/collaboration', createProxyMiddleware({
+    target: services.collaboration,
+    changeOrigin: true,
+    pathRewrite: { '^/api/collaboration': '' },
 }));
 
 app.listen(PORT, () => {
