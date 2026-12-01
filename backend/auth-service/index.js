@@ -13,12 +13,19 @@ app.use(express.json());
 // Mock User Database
 const users = [];
 
-const SECRET_KEY = process.env.JWT_SECRET || 'your-secret-key';
+const SECRET_KEY = process.env.JWT_SECRET || 'dev-secret-key';
+if (!process.env.JWT_SECRET) {
+    console.warn('JWT_SECRET is not set; using an insecure development secret.');
+}
 
 // Register
 app.post('/auth/register', async (req, res) => {
     try {
-        const { email, password, role } = req.body;
+        const { email, password, role } = req.body || {};
+
+        if (!email || !password) {
+            return res.status(400).json({ message: 'Email and password are required' });
+        }
 
         if (users.find(u => u.email === email)) {
             return res.status(400).json({ message: 'User already exists' });
@@ -37,16 +44,16 @@ app.post('/auth/register', async (req, res) => {
 // Login
 app.post('/auth/login', async (req, res) => {
     try {
-        const { email, password } = req.body;
-        const user = users.find(u => u.email === email);
-
-        if (!user) {
-            return res.status(400).json({ message: 'User not found' });
+        const { email, password } = req.body || {};
+        if (!email || !password) {
+            return res.status(400).json({ message: 'Email and password are required' });
         }
 
-        const validPassword = await bcrypt.compare(password, user.password);
+        const user = users.find(u => u.email === email);
+        // Same response for unknown user and wrong password, so emails can't be probed.
+        const validPassword = user ? await bcrypt.compare(password, user.password) : false;
         if (!validPassword) {
-            return res.status(400).json({ message: 'Invalid password' });
+            return res.status(401).json({ message: 'Invalid email or password' });
         }
 
         const token = jwt.sign({ id: user.id, email: user.email, role: user.role }, SECRET_KEY, { expiresIn: '1h' });
@@ -66,7 +73,7 @@ const verifyToken = (req, res, next) => {
         req.user = verified;
         next();
     } catch (error) {
-        res.status(400).json({ message: 'Invalid token' });
+        res.status(401).json({ message: 'Invalid or expired token' });
     }
 };
 

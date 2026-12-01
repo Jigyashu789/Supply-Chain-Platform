@@ -1,10 +1,21 @@
 import { useState, useEffect } from 'react';
 import NetworkGraph from '../components/NetworkGraph';
 
+const DIGITAL_TWIN_URL = import.meta.env.VITE_DIGITAL_TWIN_URL || 'http://localhost:3002';
+
+const SCENARIOS = [
+    'Demand Spike (+20%)',
+    'Supplier Failure (Node n1)',
+    'Port Congestion (Rotterdam)',
+];
+
 const DigitalTwin = () => {
     const [networkData, setNetworkData] = useState(null);
     const [simulationStatus, setSimulationStatus] = useState('idle'); // idle, running, completed
     const [simulationResults, setSimulationResults] = useState(null);
+    const [scenarioType, setScenarioType] = useState(SCENARIOS[0]);
+    const [duration, setDuration] = useState(30);
+    const [usingDemoData, setUsingDemoData] = useState(false);
 
     useEffect(() => {
         // Mock data for the network graph
@@ -29,19 +40,17 @@ const DigitalTwin = () => {
     const runSimulation = async () => {
         setSimulationStatus('running');
 
-        // Prepare simulation payload
+        // Payload must match SimulationConfig in backend/digital-twin-service/main.py
         const payload = {
-            duration: 30,
+            scenario_type: scenarioType,
+            duration: Math.max(1, Number(duration) || 30),
             demand_mean: 10,
             demand_std: 2,
-            lead_time_mean: 3,
-            lead_time_std: 1,
-            reorder_point: 20,
-            order_quantity: 50
+            initial_inventory: 100
         };
 
         try {
-            const response = await fetch('http://localhost:3002/simulate', {
+            const response = await fetch(`${DIGITAL_TWIN_URL}/simulate`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
@@ -53,11 +62,13 @@ const DigitalTwin = () => {
 
             const results = await response.json();
             setSimulationResults(results);
+            setUsingDemoData(false);
             setSimulationStatus('completed');
         } catch (error) {
             console.error("Simulation error:", error);
             // Fallback mock results for demo if backend is offline
             setTimeout(() => {
+                setUsingDemoData(true);
                 setSimulationResults({
                     service_level: 98.5,
                     total_cost: 12500.00,
@@ -116,16 +127,26 @@ const DigitalTwin = () => {
                         <div className="card-body">
                             <div className="form-group">
                                 <label className="form-label">Scenario Type</label>
-                                <select className="form-select">
-                                    <option>Demand Spike (+20%)</option>
-                                    <option>Supplier Failure (Node n1)</option>
-                                    <option>Port Congestion (Rotterdam)</option>
+                                <select
+                                    className="form-select"
+                                    value={scenarioType}
+                                    onChange={(e) => setScenarioType(e.target.value)}
+                                >
+                                    {SCENARIOS.map((s) => (
+                                        <option key={s} value={s}>{s}</option>
+                                    ))}
                                 </select>
                             </div>
 
                             <div className="form-group">
                                 <label className="form-label">Duration (Days)</label>
-                                <input type="number" className="form-input" defaultValue={30} />
+                                <input
+                                    type="number"
+                                    min={1}
+                                    className="form-input"
+                                    value={duration}
+                                    onChange={(e) => setDuration(e.target.value)}
+                                />
                             </div>
                         </div>
                     </div>
@@ -141,6 +162,11 @@ const DigitalTwin = () => {
                         <div className="card-body flex flex-col gap-md h-full justify-center">
                             {simulationStatus === 'completed' && simulationResults ? (
                                 <>
+                                    {usingDemoData && (
+                                        <div className="text-center text-sm text-warning">
+                                            Simulation service unreachable. Showing demo data.
+                                        </div>
+                                    )}
                                     <div className="text-center p-md bg-bg-tertiary rounded-lg border border-border">
                                         <div className="text-secondary text-sm mb-xs">Service Level</div>
                                         <div className="text-3xl font-bold text-success">{simulationResults.service_level}%</div>

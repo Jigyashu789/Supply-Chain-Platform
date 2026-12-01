@@ -1,21 +1,26 @@
-import pulp
-import numpy as np
-from ortools.constraint_solver import routing_enums_pb2
-from ortools.constraint_solver import pywrapcp
+import math
+from statistics import NormalDist
 from typing import List, Dict
+
+import numpy as np
 from models import (
     InventoryItem, InventoryRecommendation, 
     RouteOptimizationRequest, RouteOptimizationResponse, VehicleRoute, RouteStop
 )
-import math
+
+
+def service_level_z(service_level: float) -> float:
+    """Z-score for a cycle service level (e.g. 0.95 -> 1.645)."""
+    if not 0 < service_level < 1:
+        raise ValueError("service_level_target must be between 0 and 1 (exclusive)")
+    return NormalDist().inv_cdf(service_level)
 
 class InventoryOptimizer:
     def optimize(self, items: List[InventoryItem], service_level: float) -> List[InventoryRecommendation]:
         recommendations = []
         
-        # Z-score for service level (simplified approximation)
-        # 90% -> 1.28, 95% -> 1.645, 99% -> 2.33
-        z_score = 1.645 if service_level >= 0.95 else 1.28
+        # Z-score for the requested service level (90% -> 1.28, 95% -> 1.645, 99% -> 2.33)
+        z_score = service_level_z(service_level)
         
         for item in items:
             # 1. Calculate Safety Stock
@@ -27,13 +32,8 @@ class InventoryOptimizer:
             # ROP = (Avg Daily Demand * Lead Time) + Safety Stock
             reorder_point = int(np.ceil((item.daily_demand_mean * item.lead_time_days) + safety_stock))
             
-            # 3. Calculate Economic Order Quantity (EOQ) using PuLP (Linear Programming approach)
-            # While EOQ has a closed form formula, we'll use PuLP to demonstrate LP capability 
-            # and allow for future constraints (e.g., warehouse capacity).
-            
-            # Simple EOQ Formula: sqrt(2 * D * S / H)
-            # D = Annual Demand, S = Ordering Cost (assume fixed), H = Holding Cost
-            # We'll use a simplified heuristic here for the "Optimization" aspect
+            # 3. Economic Order Quantity: sqrt(2 * D * S / H)
+            # D = annual demand, S = ordering cost (assumed fixed), H = holding cost per unit
             
             annual_demand = item.daily_demand_mean * 365
             ordering_cost = 50.0 # Assumed fixed ordering cost
@@ -75,13 +75,20 @@ class RouteOptimizer:
         return matrix
 
     def optimize(self, request: RouteOptimizationRequest) -> RouteOptimizationResponse:
+        # OR-Tools is imported lazily so the inventory optimizer works without it.
+        from ortools.constraint_solver import routing_enums_pb2
+        from ortools.constraint_solver import pywrapcp
+
+        if not request.vehicles:
+            raise ValueError("At least one vehicle is required")
+
         # 1. Prepare Data
         all_locations = [request.depot] + request.customers
         # Map location IDs to indices
         loc_map = {i: loc for i, loc in enumerate(all_locations)}
         
         data = {}
-        data['distance_matrix'] = self.calculate_distance_matrix([l.dict() for l in all_locations])
+        data['distance_matrix'] = self.calculate_distance_matrix([l.model_dump() for l in all_locations])
         data['demands'] = [0] + [c.demand for c in request.customers]
         data['vehicle_capacities'] = [v.capacity for v in request.vehicles]
         data['num_vehicles'] = len(request.vehicles)
@@ -125,7 +132,8 @@ class RouteOptimizer:
         # 6. Format Response
         routes = []
         total_distance = 0
-        
+        visited_customers = 0
+
         if solution:
             for vehicle_id in range(data['num_vehicles']):
                 index = routing.Start(vehicle_id)
@@ -155,6 +163,7 @@ class RouteOptimizer:
                     load_after=route_load
                 ))
                 
+                visited_customers += max(len(stops) - 2, 0)
                 if len(stops) > 2: # Only add if vehicle actually moved (start -> ... -> end)
                     routes.append(VehicleRoute(
                         vehicle_id=request.vehicles[vehicle_id].id,
@@ -167,5 +176,5 @@ class RouteOptimizer:
         return RouteOptimizationResponse(
             routes=routes,
             total_fleet_distance=float(total_distance),
-            unassigned_jobs=0 # Simplified
+            unassigned_jobs=len(request.customers) - visited_customers
         )

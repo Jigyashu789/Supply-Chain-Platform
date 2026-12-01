@@ -30,6 +30,8 @@ def optimize_inventory(request: InventoryOptimizationRequest):
     try:
         recommendations = inventory_optimizer.optimize(request.items, request.service_level_target)
         return recommendations
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -38,6 +40,8 @@ def optimize_routing(request: RouteOptimizationRequest):
     try:
         result = route_optimizer.optimize(request)
         return result
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

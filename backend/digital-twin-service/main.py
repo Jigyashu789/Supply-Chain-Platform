@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Dict, Any
 import simpy
 import random
@@ -18,8 +18,8 @@ app.add_middleware(
 )
 
 class SimulationConfig(BaseModel):
-    scenario_type: str
-    duration: int
+    scenario_type: str = "Baseline"
+    duration: int = Field(30, ge=1, le=365)
     demand_mean: float = 10.0
     demand_std: float = 2.0
     initial_inventory: int = 100
@@ -50,6 +50,8 @@ class SupplyChainSimulation:
         self.reorder_point = 50
         self.reorder_qty = 100
         self.lead_time = 3  # days
+        if config.scenario_type == "Port Congestion (Rotterdam)":
+            self.lead_time = 6  # congestion doubles inbound lead time
 
     def run(self):
         self.env.process(self.demand_generator())
